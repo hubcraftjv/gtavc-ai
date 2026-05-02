@@ -1,0 +1,95 @@
+# =============================================================================
+# config.yaml — GTA Vice City AI configuration
+# Edit this file to tune addresses, rewards, and training hyperparameters.
+# =============================================================================
+
+game:
+  process_name: "gta-vc.exe"        # exact process name shown in Task Manager
+  window_title: "GTA Vice City"
+  step_delay: 0.05                  # seconds between each env step (~20 fps)
+  action_hold_duration: 0.08        # how long each keypress is held
+
+# -----------------------------------------------------------------------------
+# Memory addresses — verified for GTA Vice City v1.0 (original CD / Steam)
+# If values look wrong in-game, use Cheat Engine to re-verify these.
+# For dynamic addresses, use pointer notation: "module+offset" (e.g., "gta-vc.exe+003E4E94")
+# -----------------------------------------------------------------------------
+memory:
+  base_address: 0x400000            # GTA VC base — usually doesn't change
+
+  player:
+    x:           0x00969110         # float — player X world coordinate
+    y:           0x00969114         # float — player Y world coordinate
+    z:           0x00969118         # float — player Z (height)
+    health:      "gta-vc.exe+003E4E94"  # pointer — stable across restarts
+    armor:       0x0096917C         # float
+    wanted_level: 0x0096916C        # int   — 0 to 6 stars
+
+  vehicle:
+    # These are valid only while the player is IN a vehicle
+    speed:       0x00969190         # float — current vehicle speed (game units)
+    car_health:  0x00969168         # float — 0 (destroyed) to 1000 (full)
+    # Heading in radians: 0 = north, PI/2 = east, PI = south, 3PI/2 = west
+    heading:     0x00969184         # float
+
+  world:
+    time_hours:  0x0097E864         # int   — in-game hours (0–23)
+    is_on_foot:  0x00969180         # bool  — 1 = on foot, 0 = in vehicle
+
+# -----------------------------------------------------------------------------
+# Action space — discrete actions the agent can take
+# Keys map to Vice City default keyboard controls
+# -----------------------------------------------------------------------------
+actions:
+  0: { name: "accelerate",        keys: ["w"] }
+  1: { name: "brake_reverse",     keys: ["s"] }
+  2: { name: "steer_left",        keys: ["a"] }
+  3: { name: "steer_right",       keys: ["d"] }
+  4: { name: "accel_left",        keys: ["w", "a"] }
+  5: { name: "accel_right",       keys: ["w", "d"] }
+  6: { name: "idle",              keys: [] }
+
+# -----------------------------------------------------------------------------
+# Observation space — what the agent "sees" each step
+# -----------------------------------------------------------------------------
+observation:
+  fields:
+    - player_x
+    - player_y
+    - player_z
+    - health
+    - speed
+    - heading
+    - wanted_level
+    - dist_to_goal       # computed, not read from memory
+    - angle_to_goal      # computed, not read from memory
+
+# -----------------------------------------------------------------------------
+# Reward shaping — tweak these to change agent behavior
+# -----------------------------------------------------------------------------
+reward:
+  distance_reduction_scale: 0.1    # reward per unit closer to goal
+  health_loss_penalty:       0.5    # penalty per HP lost in a step
+  wanted_level_penalty:      0.3    # penalty per wanted star per step
+  goal_reached_bonus:        50.0   # one-time reward for reaching the goal
+  death_penalty:            -20.0   # one-time penalty for dying
+  goal_radius:               10.0   # how close (game units) counts as "reached"
+  time_penalty:             -0.001  # small penalty per step to discourage idling
+
+# -----------------------------------------------------------------------------
+# Training hyperparameters (PPO defaults — good starting point)
+# -----------------------------------------------------------------------------
+training:
+  algorithm: "PPO"
+  total_timesteps: 500_000
+  learning_rate: 0.0003
+  n_steps: 2048                     # steps per rollout buffer
+  batch_size: 64
+  n_epochs: 10
+  gamma: 0.99                       # discount factor
+  gae_lambda: 0.95
+  clip_range: 0.2
+  ent_coef: 0.01                    # entropy bonus — encourages exploration
+  tensorboard_log: "./logs/tb"
+  save_freq: 10_000                 # save checkpoint every N steps
+  checkpoint_dir: "./models"
