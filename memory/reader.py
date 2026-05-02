@@ -61,6 +61,7 @@ class MemoryReader:
     def __init__(self, config_path: str = "config.yaml"):
         with open(config_path, "r") as f:
             cfg = yaml.safe_load(f)
+            
         self._cfg = cfg
         self._addrs = cfg["memory"]
         self._process_name = cfg["game"]["process_name"]
@@ -109,8 +110,60 @@ class MemoryReader:
     # Low-level read helpers
     # ------------------------------------------------------------------
 
-    def _resolve_address(self, addr_or_pointer):
-        """Resolve address or pointer string (e.g., 'gta-vc.exe+003E4E94') to actual address."""
+    def _resolve_address(self, addr_or_pointer, debug=False):
+        """Resolve address or pointer string (e.g., 'gta-vc.exe+003E4E94') to actual address.
+        
+        Supports:
+        - Direct int address: 0x123456
+        - Direct pointer: "gta-vc.exe+003E4E94"
+        - Single-level pointer: {"pointer": "gta-vc.exe+003E4E94", "offset": 354}
+        - Multi-level pointer: {"pointer": 0x94AD28, "offsets": [0x5F4, 0x20]}
+        """
+        # Check if it's a dict (dereferenced pointer with offset)
+        if isinstance(addr_or_pointer, dict):
+            # Read the pointer address first
+            pointer_addr = self._resolve_address(addr_or_pointer["pointer"])
+            
+            # Check if it's multi-level (offsets array) or single-level (offset)
+            if "offsets" in addr_or_pointer:
+                # Multi-level pointer: dereference through each offset
+                offsets = addr_or_pointer["offsets"]
+                
+                # Start by dereferencing the base pointer
+                current_addr = self._pm.read_int(pointer_addr)
+                if debug:
+                    console.print(f"[cyan]Base deref: 0x{current_addr:X}[/cyan]")
+                
+                # For each offset except the last: add offset then dereference
+                for i, offset in enumerate(offsets[:-1]):
+                    current_addr = self._pm.read_int(current_addr + offset)
+                    if debug:
+                        console.print(f"[cyan]Level {i+1} (+0x{offset:X}): 0x{current_addr:X}[/cyan]")
+                
+                # Last offset: just add it (this is where the final value is)
+                final_addr = current_addr + offsets[-1]
+                if debug:
+                    console.print(f"[cyan]Final addr (+0x{offsets[-1]:X}): 0x{final_addr:X}[/cyan]")
+                
+                return final_addr
+            else:
+                # Single-level pointer (backward compatibility)
+                if debug:
+                    console.print(f"[cyan]Step 1 - Pointer location: 0x{pointer_addr:X}[/cyan]")
+                
+                # Dereference: read the address stored at the pointer location
+                target_addr = self._pm.read_int(pointer_addr)
+                if debug:
+                    console.print(f"[cyan]Step 2 - Dereferenced address: 0x{target_addr:X}[/cyan]")
+                
+                # Add offset (default to 0 if not specified)
+                offset = addr_or_pointer.get("offset", 0)
+                final_addr = target_addr + offset
+                if debug:
+                    console.print(f"[cyan]Step 3 - Final address (+ {offset}): 0x{final_addr:X}[/cyan]")
+                
+                return final_addr
+        
         if isinstance(addr_or_pointer, str):
             # Parse pointer notation: "module+offset"
             if "+" in addr_or_pointer:
@@ -120,11 +173,18 @@ class MemoryReader:
         # If it's already an int, return as-is
         return addr_or_pointer
 
-    def _read_float(self, addr_or_pointer) -> float:
+    def _read_float(self, addr_or_pointer, debug=False) -> float:
         try:
             address = self._resolve_address(addr_or_pointer)
-            return self._pm.read_float(address)
-        except Exception:
+            value = self._pm.read_float(address)
+            
+            if debug:
+                console.print(f"[green]Final value (float): {value}[/green]")
+            
+            return value
+        except Exception as e:
+            if debug:
+                console.print(f"[red]Error: {e}[/red]")
             return 0.0
 
     def _read_int(self, addr_or_pointer) -> int:
@@ -133,11 +193,18 @@ class MemoryReader:
             return self._pm.read_int(address)
         except Exception:
             return 0
+    
+    def _read_byte(self, addr_or_pointer) -> int:
+        try:
+            address = self._resolve_address(addr_or_pointer)
+            return self._pm.read_uchar(address)
+        except Exception:
+            return 0
 
     def _read_bool(self, addr_or_pointer) -> bool:
         try:
             address = self._resolve_address(addr_or_pointer)
-            return bool(self._pm.read_int(address))
+            return bool(self._pm.read_uchar(address))
         except Exception:
             return False
 
@@ -155,20 +222,26 @@ class MemoryReader:
         w = self._addrs["world"]
 
         health = self._read_float(p["health"])
+        player_x = self._read_float(p["x"])
+        player_y = self._read_float(p["y"])
+        player_z = self._read_float(p["z"])
+        
+        # is_in_vehicle byte: 0 = on foot, 1 = in vehicle (we invert it)
+        is_in_vehicle = self._read_bool(w["is_on_foot"])
 
         state = GameState(
-            player_x     = self._read_float(p["x"]),
-            player_y     = self._read_float(p["y"]),
-            player_z     = self._read_float(p["z"]),
-            health       = health,
-            armor        = self._read_float(p["armor"]),
-            speed        = self._read_float(v["speed"]),
-            heading      = self._read_float(v["heading"]),
+            player_x = player_x,
+            player_y = player_y,
+            player_z = player_z,
+            health = health,
+            armor = self._read_float(p["armor"]),
+            speed = self._read_float(v["speed"]),
+            heading = self._read_float(v["heading"]),
             wanted_level = self._read_int(p["wanted_level"]),
-            car_health   = self._read_float(v["car_health"]),
-            is_on_foot   = self._read_bool(w["is_on_foot"]),
-            time_hours   = self._read_int(w["time_hours"]),
-            is_dead      = health <= 0.0,
+            car_health = self._read_float(v["car_health"]),
+            is_on_foot = not is_in_vehicle,
+            time_hours = self._read_byte(w["time_hours"]),
+            is_dead = health <= 0.0,
         )
 
         self._prev_health = health
@@ -193,10 +266,13 @@ if __name__ == "__main__":
     try:
         while True:
             s = reader.read_state()
+            on_foot_str = "ON FOOT" if s.is_on_foot else "IN CAR"
             console.print(
                 f"XYZ: ({s.player_x:8.2f}, {s.player_y:8.2f}, {s.player_z:5.2f})  "
-                f"HP: {s.health:5.1f}  Speed: {s.speed:5.1f}  "
-                f"Wanted: {s.wanted_level}  Dead: {s.is_dead}",
+                f"HP: {s.health:5.1f}  Armor: {s.armor:5.1f}  "
+                f"Speed: {s.speed:5.1f}  Heading: {s.heading:5.2f}  "
+                f"Wanted: {s.wanted_level}★  {on_foot_str}  "
+                f"Time: {s.time_hours:02d}:00",
                 end="\r",
             )
             time.sleep(0.1)

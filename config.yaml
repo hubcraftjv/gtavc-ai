@@ -12,29 +12,52 @@ game:
 # -----------------------------------------------------------------------------
 # Memory addresses — verified for GTA Vice City v1.0 (original CD / Steam)
 # If values look wrong in-game, use Cheat Engine to re-verify these.
-# For dynamic addresses, use pointer notation: "module+offset" (e.g., "gta-vc.exe+003E4E94")
+# Based on GTAMods wiki: https://gtamods.com/wiki/Memory_Addresses_(VC)
+# Player pointer at 0x94AD28, then offsets from that pointer
 # -----------------------------------------------------------------------------
 memory:
   base_address: 0x400000            # GTA VC base — usually doesn't change
+  player_pointer: 0x94AD28          # Static pointer to player (CPed)
 
   player:
-    x:           0x00969110         # float — player X world coordinate
-    y:           0x00969114         # float — player Y world coordinate
-    z:           0x00969118         # float — player Z (height)
-    health:      "gta-vc.exe+003E4E94"  # pointer — stable across restarts
-    armor:       0x0096917C         # float
-    wanted_level: 0x0096916C        # int   — 0 to 6 stars
+    # All offsets are from the player pointer
+    # CMatrix position vector starts at 0x34 (not 0x30)
+    x:                              # Player X coordinate
+      pointer: 0x94AD28
+      offset: 0x34
+    y:                              # Player Y coordinate
+      pointer: 0x94AD28
+      offset: 0x38
+    z:                              # Player Z coordinate
+      pointer: 0x94AD28
+      offset: 0x3C
+    health:                         # Player health (0-100)
+      pointer: 0x94AD28
+      offset: 0x354
+    armor:                          # Player armor
+      pointer: 0x94AD28
+      offset: 0x358
+    wanted_level:                   # Two-level pointer: Player->CWanted->level
+      pointer: 0x94AD28
+      offsets: [0x5F4, 0x20]        # First: get CWanted ptr, then: read level
 
   vehicle:
-    # These are valid only while the player is IN a vehicle
-    speed:       0x00969190         # float — current vehicle speed (game units)
-    car_health:  0x00969168         # float — 0 (destroyed) to 1000 (full)
-    # Heading in radians: 0 = north, PI/2 = east, PI = south, 3PI/2 = west
-    heading:     0x00969184         # float
+    # Speed and heading are on the player object (CPed/CPhysical)
+    speed:                          # Current speed (from CPhysical)
+      pointer: 0x94AD28
+      offset: 0x100
+    heading:                        # Rotation/heading (from CPed)
+      pointer: 0x94AD28
+      offset: 0x378
+    car_health:                     # Two-level: Player->Vehicle->health
+      pointer: 0x94AD28
+      offsets: [0x3A8, 0x204]       # First: get vehicle ptr, then: read health
 
   world:
-    time_hours:  0x0097E864         # int   — in-game hours (0–23)
-    is_on_foot:  0x00969180         # bool  — 1 = on foot, 0 = in vehicle
+    time_hours:  0xA10B6B           # Static global - game clock hours (CClock)
+    is_on_foot:                     # Is player in a vehicle (inverted logic)
+      pointer: 0x94AD28
+      offset: 0x3AC                 # 0 = on foot, 1 = in vehicle
 
 # -----------------------------------------------------------------------------
 # Action space — discrete actions the agent can take
