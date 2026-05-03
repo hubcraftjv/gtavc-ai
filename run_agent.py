@@ -16,8 +16,8 @@ from environment.env import GTAViceCityEnv
 
 console = Console()
 
-GOAL_X = 245.0
-GOAL_Y = -1867.0
+GOAL_X = 225.00
+GOAL_Y = -1277.30
 
 
 def main():
@@ -25,6 +25,7 @@ def main():
     parser.add_argument("--model", required=True, help="Path to .zip model file")
     parser.add_argument("--episodes", type=int, default=5)
     args = parser.parse_args()
+    print(args)
 
     env = GTAViceCityEnv(goal=(GOAL_X, GOAL_Y), max_steps=2000)
     model = PPO.load(args.model, env=env)

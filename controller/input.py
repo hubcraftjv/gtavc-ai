@@ -17,6 +17,11 @@ from typing import Optional
 import pydirectinput
 import yaml
 from rich.console import Console
+try:
+    import win32gui
+    WINDOW_FOCUS_AVAILABLE = True
+except ImportError:
+    WINDOW_FOCUS_AVAILABLE = False
 
 console = Console()
 
@@ -41,10 +46,28 @@ class GameController:
         self._actions: dict = cfg["actions"]
         self._currently_held: set[str] = set()
         self._n_actions = len(self._actions)
+        self._window_title: str = cfg["game"]["window_title"]
+        self._check_focus: bool = False  # Disabled by default - causes issues
 
     @property
     def n_actions(self) -> int:
         return self._n_actions
+
+    # ------------------------------------------------------------------
+    # Window focus checking
+    # ------------------------------------------------------------------
+
+    def _is_game_window_active(self) -> bool:
+        """Check if GTA Vice City window is currently focused."""
+        if not WINDOW_FOCUS_AVAILABLE or not self._check_focus:
+            return True  # Skip check if win32gui not available
+        
+        try:
+            hwnd = win32gui.GetForegroundWindow()
+            window_title = win32gui.GetWindowText(hwnd)
+            return self._window_title.lower() in window_title.lower()
+        except Exception:
+            return True  # Assume active on error
 
     # ------------------------------------------------------------------
     # Core execute method
@@ -53,12 +76,18 @@ class GameController:
     def execute(self, action_index: int):
         """
         Execute a discrete action:
-        1. Release any keys from the previous action that aren't needed now.
-        2. Press and hold the new keys for `hold_duration` seconds.
-        3. Release them.
+        1. Check if game window is focused (safety)
+        2. Release any keys from the previous action that aren't needed now.
+        3. Press and hold the new keys for `hold_duration` seconds.
+        4. Release them.
         """
         if action_index not in self._actions:
             raise ValueError(f"Unknown action index: {action_index}")
+
+        # Safety: only send input if game is focused
+        if not self._is_game_window_active():
+            time.sleep(self._hold_duration)
+            return
 
         action = self._actions[action_index]
         new_keys: list[str] = action.get("keys", [])

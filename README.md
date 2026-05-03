@@ -32,10 +32,10 @@ gtavc-ai/
 ```bat
 setup.bat
 ```
-Or manually:
-```bat
+Or manually (PowerShell):
+```powershell
 python -m venv venv
-venv\Scripts\activate
+.\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
 
@@ -49,8 +49,8 @@ The defaults in `config.yaml` work for most versions, but verify with Cheat Engi
 4. Update `memory.player.health` in `config.yaml` if it differs
 
 ### 3. Test the memory reader
-```bat
-venv\Scripts\activate
+```powershell
+.\venv\Scripts\Activate.ps1
 python memory\reader.py
 ```
 You should see live XYZ, health, speed values updating as you play.
@@ -64,8 +64,8 @@ Switch to the game window — it will cycle through all 7 actions.
 ### 5. Set your goal coordinates
 In `train.py`, edit:
 ```python
-GOAL_X = 245.0    # target X world coordinate
-GOAL_Y = -1867.0  # target Y world coordinate
+GOAL_X = 225.0    # target X world coordinate
+GOAL_Y = -1277.0  # target Y world coordinate
 ```
 Use a GTA VC map or trainer to find good coordinates.
 

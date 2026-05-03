@@ -272,6 +272,7 @@ if __name__ == "__main__":
                 f"HP: {s.health:5.1f}  Armor: {s.armor:5.1f}  "
                 f"Speed: {s.speed:5.1f}  Heading: {s.heading:5.2f}  "
                 f"Wanted: {s.wanted_level}★  {on_foot_str}  "
+                f"Car HP: {s.car_health:7.1f}  "
                 f"Time: {s.time_hours:02d}:00",
                 end="\r",
             )

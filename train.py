@@ -26,10 +26,12 @@ from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import (
     CheckpointCallback,
     EvalCallback,
+    CallbackList,
 )
 from stable_baselines3.common.env_checker import check_env
 
 from environment.env import GTAViceCityEnv
+from utils.callbacks import TrainingStatsCallback
 
 console = Console()
 
@@ -37,8 +39,8 @@ console = Console()
 # Target location — where should the agent try to drive to?
 # Use Cheat Engine or a trainer to find coordinates in-game.
 # ------------------------------------------------------------------
-GOAL_X = 245.0      # Ocean View Hotel safehouse (starter location)
-GOAL_Y = -1867.0
+GOAL_X = 241.27      # Ocean View Hotel safehouse (starter location)
+GOAL_Y = -1279.01
 
 CONFIG_PATH = "config.yaml"
 
@@ -60,7 +62,7 @@ def main():
     env = GTAViceCityEnv(
         goal=(GOAL_X, GOAL_Y),
         config_path=CONFIG_PATH,
-        max_steps=2000,
+        max_steps=500,  # Reduced for faster episodes
     )
 
     # Validate the env conforms to Gymnasium API before training
@@ -98,6 +100,13 @@ def main():
         name_prefix = "gtavc_ppo",
         verbose     = 1,
     )
+    
+    stats_cb = TrainingStatsCallback(
+        verbose=1,
+        log_freq=10,  # Log stats every 10 episodes
+    )
+    
+    callback_list = CallbackList([checkpoint_cb, stats_cb])
 
     # ------------------------------------------------------------------
     # Train
@@ -109,7 +118,7 @@ def main():
     try:
         model.learn(
             total_timesteps  = t["total_timesteps"],
-            callback         = checkpoint_cb,
+            callback         = callback_list,
             tb_log_name      = "gtavc_ppo",
             reset_num_timesteps = True,
         )

@@ -88,7 +88,11 @@ class GTAViceCityEnv(gym.Env):
         self._step_count   = 0
         self._prev_dist    = None
         self._prev_health  = 100.0
+        self._prev_x       = None
+        self._prev_y       = None
         self._episode_reward = 0.0
+        self._stuck_positions = []  # Track last N stuck positions
+        self._max_stuck_memory = 5  # Remember last 5 stuck positions
 
     # ------------------------------------------------------------------
     # Gymnasium interface
@@ -108,6 +112,7 @@ class GTAViceCityEnv(gym.Env):
         self._ctrl.release_all()
         self._step_count     = 0
         self._episode_reward = 0.0
+        self._stuck_positions = []  # Clear stuck positions on episode reset
 
         # Wait a moment for the game to stabilise after a reload
         time.sleep(0.5)
@@ -115,6 +120,8 @@ class GTAViceCityEnv(gym.Env):
         state = self._reader.read_state()
         self._prev_dist   = self._dist_to_goal(state.player_x, state.player_y)
         self._prev_health = state.health
+        self._prev_x      = state.player_x
+        self._prev_y      = state.player_y
 
         obs  = self._build_obs(state)
         info = self._build_info(state)
@@ -149,6 +156,8 @@ class GTAViceCityEnv(gym.Env):
         # 6. Update trackers
         self._prev_dist   = self._dist_to_goal(state.player_x, state.player_y)
         self._prev_health = state.health
+        self._prev_x      = state.player_x
+        self._prev_y      = state.player_y
         self._step_count += 1
 
         obs  = self._build_obs(state)
@@ -178,6 +187,60 @@ class GTAViceCityEnv(gym.Env):
 
         # Wanted level penalty (per step)
         reward -= state.wanted_level * r["wanted_level_penalty"]
+
+        # Stuck penalty (hitting walls, barricades, getting wedged)
+        if self._prev_x is not None and self._prev_y is not None:
+            movement = math.sqrt(
+                (state.player_x - self._prev_x) ** 2 +
+                (state.player_y - self._prev_y) ** 2
+            )
+            
+            is_stuck = movement < r["stuck_threshold"]
+            
+            if is_stuck:
+                # Apply base stuck penalty
+                reward += r["stuck_penalty"]
+                
+                # Record this stuck position
+                stuck_pos = (state.player_x, state.player_y)
+                self._stuck_positions.append(stuck_pos)
+                
+                # Keep only last N stuck positions
+                if len(self._stuck_positions) > self._max_stuck_memory:
+                    self._stuck_positions.pop(0)
+                
+                # Extra penalty if stuck near previous stuck positions (stuck loop)
+                for prev_stuck_x, prev_stuck_y in self._stuck_positions[:-1]:
+                    dist_to_prev_stuck = math.sqrt(
+                        (state.player_x - prev_stuck_x) ** 2 +
+                        (state.player_y - prev_stuck_y) ** 2
+                    )
+                    if dist_to_prev_stuck < r.get("stuck_loop_radius", 10.0):
+                        reward += r.get("stuck_loop_penalty", -1.0)
+                        break
+            else:
+                # Not stuck - reward for moving away from stuck positions
+                if len(self._stuck_positions) > 0:
+                    # Calculate average distance to recent stuck positions
+                    avg_dist_to_stuck = sum(
+                        math.sqrt(
+                            (state.player_x - sx) ** 2 +
+                            (state.player_y - sy) ** 2
+                        )
+                        for sx, sy in self._stuck_positions
+                    ) / len(self._stuck_positions)
+                    
+                    # Bonus for being far from stuck positions
+                    if avg_dist_to_stuck > 20.0:
+                        reward += r.get("escape_stuck_bonus", 0.5)
+
+        # Proximity bonus - exponentially increases as agent approaches goal
+        # This encourages "closing the deal" instead of driving away when close
+        proximity_bonus_scale = r.get("proximity_bonus_scale", 0.1)
+        if curr_dist < 100.0:  # Only apply when reasonably close
+            # Inverse distance reward: closer = higher reward
+            proximity_reward = proximity_bonus_scale * (100.0 - curr_dist) / 10.0
+            reward += proximity_reward
 
         # Death penalty
         if state.is_dead:
@@ -226,6 +289,7 @@ class GTAViceCityEnv(gym.Env):
         return {
             "step":           self._step_count,
             "episode_reward": self._episode_reward,
+            "episode_length": self._step_count,
             "health":         state.health,
             "wanted_level":   state.wanted_level,
             "dist_to_goal":   self._dist_to_goal(state.player_x, state.player_y),
